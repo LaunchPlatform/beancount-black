@@ -6,6 +6,7 @@ import io
 import logging
 import re
 import typing
+import unicodedata
 
 from lark import ParseTree
 from lark import Token
@@ -23,6 +24,19 @@ DEFAULT_NUMBER_WIDTH = 12
 #   "2022-01-01 balance "
 #
 BALANCE_PREFIX_WIDTH = 19
+
+
+def _account_width(account: str) -> int:
+    """Count wide and fullwidth characters as two display columns."""
+    if account.isascii():
+        return len(account)
+    return sum(
+        2 if unicodedata.east_asian_width(char) in ("W", "F") else 1 for char in account
+    )
+
+
+def _pad_account(account: str, width: int) -> str:
+    return account + " " * (width - _account_width(account))
 
 
 @enum.unique
@@ -443,19 +457,8 @@ class Formatter:
                     continue
                 columns.extend(self.get_directive_child_columns(child))
             if directive_type == "balance":
-                for index, column in enumerate(columns):
-                    prefix = ""
-                    # account
-                    if index == 2:
-                        width = self.account_width
-                    # number
-                    elif index == 3:
-                        width = self.number_width
-                        prefix = ">"
-                    else:
-                        continue
-                    new_value = f"{column:{prefix}{width}}"
-                    columns[index] = new_value
+                columns[2] = _pad_account(columns[2], self.account_width)
+                columns[3] = f"{columns[3]:>{self.number_width}}"
             return " ".join(columns)
 
     def format_posting(self, tree: Tree) -> str:
@@ -479,7 +482,7 @@ class Formatter:
         if amount is not None:
             # Need to add the difference for balance prefix width
             width = self.account_width + (BALANCE_PREFIX_WIDTH - self.indent_width)
-            account_value = f"{account_value:{width}}"
+            account_value = _pad_account(account_value, width)
         items.append(account_value)
         if amount is not None:
             number, currency = self.get_amount_columns(amount)
@@ -667,10 +670,10 @@ class Formatter:
             elif first_child.data == "date_directive":
                 if first_child.children[0].data == "balance":
                     _, account, amount = first_child.children[0].children
-            balance_account_column_diff = BALANCE_PREFIX_WIDTH - self.indent_width
-            if account is not None and len(account.value) > self.account_width:
-                # bump account width
-                self.account_width = len(account.value)
+            if account is not None:
+                self.account_width = max(
+                    self.account_width, _account_width(account.value)
+                )
             if amount is not None:
                 width = len(self.format_number_expr(amount.children[0]))
                 if width > self.number_width:

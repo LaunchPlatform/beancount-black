@@ -490,3 +490,21 @@ def test_format_column_width_uses_only_the_current_file():
     # max sets the column. A second file must not be required.
     assert "10.00 USD" in posting
 
+
+@pytest.mark.parametrize("min_width", [10, 30])
+def test_align_wide_accounts(min_width: int):
+    source = (
+        "2024-01-01 balance Assets:銀行Ａ 10 JPY\n"
+        "2024-01-02 *\n"
+        "  Assets:Test:一二三銀行-A 10 JPY\n"
+        "  Assets:Test:一二银行-B 20 CNY\n"
+        "  Assets:Test:은행 30 WON\n"
+        "  Assets:Cash\n"
+    )
+    formatter = Formatter(min_account_width=min_width)
+    formatted = _format_source(source, formatter)
+    # Each wide character occupies the same space as two ASCII letters.
+    ascii_map = str.maketrans(dict.fromkeys("一二三銀行银行은행Ａ", "XX"))
+    expected = _format_source(source.translate(ascii_map), formatter)
+    assert formatted.translate(ascii_map) == expected
+    assert _format_source(formatted, formatter) == formatted
